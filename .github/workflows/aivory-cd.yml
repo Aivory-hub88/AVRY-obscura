@@ -1,0 +1,114 @@
+name: Aivory CD
+
+# Builds only what Aivory Cerveau actually deploys — the Linux x86_64
+# render+stealth variant — and republishes it under a rolling `aivory-cd` tag
+# so the VPS can pull it token-free. Mirrors the CD pattern AVRY-Cerveau
+# already uses for its own binary.
+#
+# Deliberately separate from upstream's `release.yml`: that one builds five
+# targets × four variants on tag pushes, which is the right thing for a
+# general-purpose release and the wrong thing for one server.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/aivory-cd.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Ubuntu 22.04 for glibc 2.35, matching the VPS.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Install stealth build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libclang-dev llvm-dev
+
+      - name: Test the MCP surface
+        run: cargo test -p obscura-mcp --lib
+
+      - name: Build (render + stealth)
+        run: cargo build --release --target x86_64-unknown-linux-gnu -p obscura-cli --bins --features render,stealth
+
+      - name: Smoke test the V8 snapshot and render path
+        run: |
+          BIN=target/x86_64-unknown-linux-gnu/release/obscura
+          "$BIN" fetch "data:text/html,<title>ok</title>" --eval "1+1"
+          "$BIN" fetch "data:text/html,<style>body{margin:0;background:%23123456}</style>" --screenshot smoke.png
+          test -s smoke.png
+          rm smoke.png
+
+      - name: Assert the consolidated tool surface
+        # Guards the whole point of the fork: if a merge from upstream ever
+        # re-splits the tools, the deploy must fail loudly rather than
+        # silently desync the tool names Cerveau's risk tiers pin.
+        run: |
+          BIN=target/x86_64-unknown-linux-gnu/release/obscura
+          COUNT=$( { echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}';
+                     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}';
+                     echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; } \
+                   | "$BIN" mcp --stealth \
+                   | python3 -c 'import sys,json
+for line in sys.stdin:
+    line=line.strip()
+    if not line: continue
+    o=json.loads(line)
+    if o.get("id")==2:
+        print(len(o["result"]["tools"]))' )
+          echo "advertised tools: $COUNT"
+          test "$COUNT" = "23"
+
+      - name: Package
+        run: |
+          tar czf obscura-x86_64-linux-stealth.tar.gz \
+            -C target/x86_64-unknown-linux-gnu/release obscura obscura-worker
+          sha256sum obscura-x86_64-linux-stealth.tar.gz > obscura-x86_64-linux-stealth.tar.gz.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obscura-x86_64-linux-stealth
+          path: |
+            obscura-x86_64-linux-stealth.tar.gz
+            obscura-x86_64-linux-stealth.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged binary
+        uses: actions/download-artifact@v4
+        with:
+          name: obscura-x86_64-linux-stealth
+          path: dist
+
+      - name: Publish rolling release (public, token-free download for VPS deploy)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="aivory-cd"
+          gh release delete "$TAG" --yes --cleanup-tag --repo "${{ github.repository }}" || true
+          gh release create "$TAG" \
+            --repo "${{ github.repository }}" \
+            --title "Aivory CD artifact (${{ github.sha }})" \
+            --notes "Rolling deploy artifact for Aivory Cerveau: Linux x86_64, render+stealth, consolidated 23-tool MCP surface. Auto-published from ${{ github.sha }}. Not a versioned release." \
+            dist/obscura-x86_64-linux-stealth.tar.gz \
+            dist/obscura-x86_64-linux-stealth.tar.gz.sha256
