@@ -60,17 +60,23 @@ jobs:
         # silently desync the tool names Cerveau's risk tiers pin.
         run: |
           BIN=target/x86_64-unknown-linux-gnu/release/obscura
-          COUNT=$( { echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}';
-                     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}';
-                     echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'; } \
-                   | "$BIN" mcp --stealth \
-                   | python3 -c 'import sys,json
-for line in sys.stdin:
-    line=line.strip()
-    if not line: continue
-    o=json.loads(line)
-    if o.get("id")==2:
-        print(len(o["result"]["tools"]))' )
+          cat > /tmp/count_tools.py <<'PY'
+          import sys, json
+          for line in sys.stdin:
+              line = line.strip()
+              if not line:
+                  continue
+              o = json.loads(line)
+              if o.get("id") == 2:
+                  print(len(o["result"]["tools"]))
+          PY
+          sed -i 's/^          //' /tmp/count_tools.py
+          {
+            echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+            echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+          } | "$BIN" mcp --stealth | python3 /tmp/count_tools.py > /tmp/tool_count.txt
+          COUNT=$(cat /tmp/tool_count.txt)
           echo "advertised tools: $COUNT"
           test "$COUNT" = "23"
 
