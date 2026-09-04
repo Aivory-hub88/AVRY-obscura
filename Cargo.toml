@@ -13,7 +13,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+# Aivory fork. Upstream tags releases (v0.2.1 here) without bumping this
+# field on `main`, so a build straight from main reported "0.1.0" — both
+# wrong-looking and ambiguous now that this fork ships a different MCP
+# tool surface (23 consolidated tools, not upstream's 37). The suffix
+# says exactly that: upstream 0.2.1 plus Aivory's changes.
+version = "0.2.1-aivory.1"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/h4ckf0r0day/obscura"
