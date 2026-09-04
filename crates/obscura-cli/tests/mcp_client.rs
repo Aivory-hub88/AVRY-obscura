@@ -220,7 +220,7 @@ fn snapshot_preserves_whitespace_between_inline_spans() {
         "navigation failed: {navigation}"
     );
 
-    let snapshot = client.tool("browser_snapshot", serde_json::json!({}));
+    let snapshot = client.tool("browser_read", serde_json::json!({}));
     let text = content_text(&snapshot);
     assert!(
         text.contains("Hello world.\n\nHello, world!"),
@@ -246,16 +246,13 @@ fn test_tools_list() {
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for expected in &[
         "browser_navigate",
-        "browser_snapshot",
+        "browser_read",
         "browser_click",
-        "browser_fill",
-        "browser_type",
+        "browser_input",
         "browser_press_key",
-        "browser_select_option",
         "browser_evaluate",
-        "browser_wait_for",
-        "browser_network_requests",
-        "browser_console_messages",
+        "browser_wait",
+        "browser_logs",
         "browser_close",
     ] {
         assert!(names.contains(expected), "missing tool: {expected}");
@@ -307,7 +304,7 @@ fn test_navigate_and_snapshot() {
     let text = content_text(&nav);
     assert!(text.contains("127.0.0.1"), "unexpected nav text: {text}");
 
-    let snap = c.tool("browser_snapshot", serde_json::json!({}));
+    let snap = c.tool("browser_read", serde_json::json!({}));
     assert!(snap["result"]["isError"].is_null(), "snapshot failed: {snap}");
     let text = content_text(&snap);
     assert!(text.contains("Example Domain"), "unexpected snapshot: {text}");
@@ -359,7 +356,7 @@ fn test_wait_drives_timer_and_queued_navigation() {
     );
 
     let waited = c.tool(
-        "browser_wait_for",
+        "browser_wait",
         serde_json::json!({
             "selector": QUEUED_NAVIGATION_SELECTOR,
             "timeout": TIMER_TEST_TIMEOUT_SECONDS,
@@ -384,7 +381,7 @@ fn test_wait_for_selector() {
     c.tool("browser_navigate", serde_json::json!({"url": server.url()}));
 
     let resp = c.tool(
-        "browser_wait_for",
+        "browser_wait",
         serde_json::json!({"selector": "h1", "timeout": 5}),
     );
     assert!(resp["result"]["isError"].is_null(), "wait_for failed: {resp}");
@@ -398,7 +395,7 @@ fn test_wait_for_timeout() {
     c.tool("browser_navigate", serde_json::json!({"url": server.url()}));
 
     let resp = c.tool(
-        "browser_wait_for",
+        "browser_wait",
         serde_json::json!({"selector": "#does-not-exist", "timeout": 1}),
     );
     assert_eq!(resp["result"]["isError"], true);
@@ -425,7 +422,7 @@ fn test_network_requests() {
     let mut c = McpClient::spawn();
     c.tool("browser_navigate", serde_json::json!({"url": server.url()}));
 
-    let resp = c.tool("browser_network_requests", serde_json::json!({}));
+    let resp = c.tool("browser_logs", serde_json::json!({ "kind": "network" }));
     let text = content_text(&resp);
     assert!(
         text.contains("127.0.0.1") || text.contains("No network"),
@@ -442,6 +439,6 @@ fn test_close_resets_state() {
     assert!(close["result"]["isError"].is_null());
 
     // After close, snapshot should return empty/default page (no panic)
-    let snap = c.tool("browser_snapshot", serde_json::json!({}));
+    let snap = c.tool("browser_read", serde_json::json!({}));
     assert!(snap["result"]["isError"].is_null());
 }

@@ -329,12 +329,17 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_snapshot",
-                "description": "Get the current page content as text (title, URL, and readable body text)",
+                "name": "browser_read",
+                "description": "Read the current page's content. format='text' (default) returns title, URL and readable body text; format='markdown' returns token-dense structured Markdown (headings, paragraphs, lists, links, code blocks) — prefer markdown when structure matters.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "max_chars": { "type": "number", "minimum": 0, "description": "Truncate readable body text to this many characters (default: 4000)" }
+                        "format": {
+                            "type": "string",
+                            "enum": ["text", "markdown"],
+                            "description": "Output format (default: text)"
+                        },
+                        "max_chars": { "type": "number", "minimum": 0, "description": "Truncate content to this many characters (default: 4000)" }
                     },
                     "additionalProperties": false
                 }
@@ -351,29 +356,21 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_fill",
-                "description": "Set the value of an input element. Pass `ref` (preferred) OR `selector`.",
+                "name": "browser_input",
+                "description": "Enter a value into a form field. mode='set' (default) replaces the field's value, mode='append' types onto the end of what's already there, mode='select' picks an option in a <select> by value or visible text. Pass `ref` (preferred, from browser_elements) OR `selector`.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "ref": { "type": "string" },
-                        "selector": { "type": "string" },
-                        "value": { "type": "string", "description": "Value to set" }
+                        "ref": { "type": "string", "description": "Element ref like 'e3' from browser_elements" },
+                        "selector": { "type": "string", "description": "CSS selector (fallback if ref unavailable; required for mode='select')" },
+                        "value": { "type": "string", "description": "Value to set, text to append, or option to select" },
+                        "mode": {
+                            "type": "string",
+                            "enum": ["set", "append", "select"],
+                            "description": "How to apply the value (default: set)"
+                        }
                     },
                     "required": ["value"]
-                }
-            },
-            {
-                "name": "browser_type",
-                "description": "Type text into an input element (appends to existing value). Pass `ref` (preferred) OR `selector`.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "ref": { "type": "string" },
-                        "selector": { "type": "string" },
-                        "text": { "type": "string", "description": "Text to type" }
-                    },
-                    "required": ["text"]
                 }
             },
             {
@@ -389,18 +386,6 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_select_option",
-                "description": "Select an option from a <select> element",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "selector": { "type": "string", "description": "CSS selector of the <select> element" },
-                        "value": { "type": "string", "description": "Value or text of the option to select" }
-                    },
-                    "required": ["selector", "value"]
-                }
-            },
-            {
                 "name": "browser_evaluate",
                 "description": "Evaluate a JavaScript expression in the page context and return the result",
                 "inputSchema": {
@@ -412,31 +397,29 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_wait_for",
-                "description": "Wait for a CSS selector to appear in the DOM",
+                "name": "browser_wait",
+                "description": "Wait for the page to reach a condition. Pass `selector` to wait for a CSS selector to appear in the DOM, or `text` to wait for a substring to appear anywhere in the rendered page text (use `text` for a result message or notification rather than a specific element).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "selector": { "type": "string", "description": "CSS selector to wait for" },
+                        "text": { "type": "string", "description": "Substring to wait for in the rendered page text" },
                         "timeout": { "type": "number", "description": "Timeout in seconds (default: 30)" }
-                    },
-                    "required": ["selector"]
+                    }
                 }
             },
             {
-                "name": "browser_network_requests",
-                "description": "Return the list of network requests made by the current page",
+                "name": "browser_logs",
+                "description": "Return diagnostics recorded for the current page: kind='network' lists the network requests it made, kind='console' lists the messages it logged.",
                 "inputSchema": {
                     "type": "object",
-                    "properties": {}
-                }
-            },
-            {
-                "name": "browser_console_messages",
-                "description": "Return the console messages logged by the current page",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {}
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": ["network", "console"],
+                            "description": "Which log to return (default: console)"
+                        }
+                    }
                 }
             },
             {
@@ -448,50 +431,34 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_markdown",
-                "description": "Extract the current page as Markdown (headings, paragraphs, lists, links, code blocks). Use this instead of browser_snapshot when you want token-dense structured content rather than plain text.",
+                "name": "browser_elements",
+                "description": "Enumerate elements on the current page. kind='interactive' lists every clickable/typeable element with a stable ref ID like 'e3' — call this BEFORE clicking or filling so you can target elements by ref instead of guessing a CSS selector (refs stay valid until the next navigation). kind='links' lists anchor links as {text, href}. kind='forms' lists every <form> with its action URL, method, and each input/textarea/select, so you can understand a form before filling it.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "max_chars": { "type": "number", "description": "Truncate to this many characters (default 4000)" }
+                        "kind": {
+                            "type": "string",
+                            "enum": ["interactive", "links", "forms"],
+                            "description": "What to enumerate (default: interactive)"
+                        },
+                        "limit": { "type": "number", "description": "Max items for 'interactive' and 'links' (default 100)" },
+                        "internal_only": { "type": "boolean", "description": "For 'links': only return links on the same origin as the current page" }
                     }
                 }
             },
             {
-                "name": "browser_links",
-                "description": "List every anchor link on the current page as one JSON object per line: {text, href}. Use when you need to enumerate where to navigate next.",
+                "name": "browser_history",
+                "description": "Move through the current tab's session history: 'back' and 'forward' are the browser's back/forward buttons, 'reload' re-requests the current page.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "limit": { "type": "number", "description": "Max number of links to return (default 100)" },
-                        "internal_only": { "type": "boolean", "description": "If true, only return links on the same origin as the current page" }
+                        "action": {
+                            "type": "string",
+                            "enum": ["back", "forward", "reload"],
+                            "description": "Which history action to perform (default: back)"
+                        }
                     }
                 }
-            },
-            {
-                "name": "browser_interactive_elements",
-                "description": "List every clickable / typeable element on the current page with a stable ref ID and a brief description. Use this BEFORE clicking or filling so you can refer to elements by ref instead of guessing a CSS selector. Refs look like 'e3' and stay valid until the next navigation.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "limit": { "type": "number", "description": "Max number of elements (default 100)" }
-                    }
-                }
-            },
-            {
-                "name": "browser_back",
-                "description": "Navigate back in the page history (equivalent to the browser back button).",
-                "inputSchema": { "type": "object", "properties": {} }
-            },
-            {
-                "name": "browser_forward",
-                "description": "Navigate forward in the page history.",
-                "inputSchema": { "type": "object", "properties": {} }
-            },
-            {
-                "name": "browser_reload",
-                "description": "Reload the current page.",
-                "inputSchema": { "type": "object", "properties": {} }
             },
             {
                 "name": "browser_get_cookies",
@@ -504,42 +471,24 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_set_cookie",
-                "description": "Add or replace a cookie in the jar. Use this to skip a login flow when you already have a session token.",
+                "name": "browser_cookies_write",
+                "description": "Modify the cookie jar. action='set' (default) adds or replaces one cookie — use it to skip a login flow when you already have a session token; action='clear' wipes every cookie. To read cookies without changing them, use browser_get_cookies instead.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "name": { "type": "string" },
-                        "value": { "type": "string" },
-                        "domain": { "type": "string", "description": "e.g. example.com or .example.com" },
+                        "action": {
+                            "type": "string",
+                            "enum": ["set", "clear"],
+                            "description": "Whether to set one cookie or clear them all (default: set)"
+                        },
+                        "name": { "type": "string", "description": "Cookie name (required for 'set')" },
+                        "value": { "type": "string", "description": "Cookie value (required for 'set')" },
+                        "domain": { "type": "string", "description": "e.g. example.com or .example.com (required for 'set')" },
                         "path": { "type": "string", "description": "default '/'" },
                         "secure": { "type": "boolean" },
                         "http_only": { "type": "boolean" }
-                    },
-                    "required": ["name", "value", "domain"]
+                    }
                 }
-            },
-            {
-                "name": "browser_clear_cookies",
-                "description": "Wipe every cookie from the jar.",
-                "inputSchema": { "type": "object", "properties": {} }
-            },
-            {
-                "name": "browser_wait_for_text",
-                "description": "Wait until a substring appears anywhere in the rendered page text. Use when you want to wait for a result message or notification rather than a specific selector.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "text": { "type": "string" },
-                        "timeout": { "type": "number", "description": "Seconds (default 30)" }
-                    },
-                    "required": ["text"]
-                }
-            },
-            {
-                "name": "browser_detect_forms",
-                "description": "List every <form> on the page with its action URL, method, and a description of each input/textarea/select. Use to understand a form's structure before filling it in.",
-                "inputSchema": { "type": "object", "properties": {} }
             },
             {
                 "name": "browser_fill_form",
@@ -617,38 +566,18 @@ fn handle_tools_list(id: Value) -> RpcResponse {
                 }
             },
             {
-                "name": "browser_tab_new",
-                "description": "Open a new tab (isolated browser page). Returns the tab ID; subsequent tool calls operate on the most recently opened or browser_tab_switch'd tab.",
+                "name": "browser_tabs",
+                "description": "Manage tabs (isolated browser pages). 'new' opens one and returns its ID, 'list' shows every open tab with ID/URL/title and which is active, 'switch' points all subsequent tool calls at a tab, 'close' closes one (default: the active tab; the next remaining tab then becomes active).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "url": { "type": "string", "description": "Optional URL to navigate the new tab to" }
-                    }
-                }
-            },
-            {
-                "name": "browser_tab_list",
-                "description": "List all open tabs with their ID, URL, title, and which one is active.",
-                "inputSchema": { "type": "object", "properties": {} }
-            },
-            {
-                "name": "browser_tab_switch",
-                "description": "Switch the active tab. All subsequent tool calls (snapshot, click, etc.) target this tab.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "tab_id": { "type": "string" }
-                    },
-                    "required": ["tab_id"]
-                }
-            },
-            {
-                "name": "browser_tab_close",
-                "description": "Close a tab by ID (default: the active tab). If you close the active tab, the next remaining tab becomes active.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "tab_id": { "type": "string" }
+                        "action": {
+                            "type": "string",
+                            "enum": ["new", "list", "switch", "close"],
+                            "description": "Which tab operation to perform (default: list)"
+                        },
+                        "tab_id": { "type": "string", "description": "Target tab, for 'switch' (required) and 'close' (optional)" },
+                        "url": { "type": "string", "description": "For 'new': optional URL to open the tab at" }
                     }
                 }
             },
@@ -691,32 +620,27 @@ fn handle_tools_list(id: Value) -> RpcResponse {
     {
         tools.extend([
             json!({
-                "name": "browser_screenshot",
-                "description": "Capture the current rendered viewport as a PNG image. Width and height default to the page's current CSS viewport.",
+                "name": "browser_capture",
+                "description": "Capture the current page as an image or document. format='png' (default) captures the rendered viewport as a PNG; format='pdf' exports the document as a paginated PDF using print media. The paper/margin options apply to 'pdf' only, width/height to 'png' only.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 32768, "description": "Optional CSS-pixel capture width" },
-                        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 32768, "description": "Optional CSS-pixel capture height" }
-                    },
-                    "additionalProperties": false
-                }
-            }),
-            json!({
-                "name": "browser_pdf",
-                "description": "Export the current rendered document as a paginated raster PDF using print media and bounded PDF defaults.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "landscape": { "type": "boolean" },
-                        "print_background": { "type": "boolean" },
-                        "scale": { "type": "number", "minimum": 0.1, "maximum": 2.0 },
-                        "paper_width": { "type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "Paper width in inches" },
-                        "paper_height": { "type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "Paper height in inches" },
-                        "margin_top": { "type": "number", "minimum": 0, "description": "Top margin in inches" },
-                        "margin_bottom": { "type": "number", "minimum": 0, "description": "Bottom margin in inches" },
-                        "margin_left": { "type": "number", "minimum": 0, "description": "Left margin in inches" },
-                        "margin_right": { "type": "number", "minimum": 0, "description": "Right margin in inches" }
+                        "format": {
+                            "type": "string",
+                            "enum": ["png", "pdf"],
+                            "description": "Output format (default: png)"
+                        },
+                        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 32768, "description": "PNG: optional CSS-pixel capture width" },
+                        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 32768, "description": "PNG: optional CSS-pixel capture height" },
+                        "landscape": { "type": "boolean", "description": "PDF only" },
+                        "print_background": { "type": "boolean", "description": "PDF only" },
+                        "scale": { "type": "number", "minimum": 0.1, "maximum": 2.0, "description": "PDF only" },
+                        "paper_width": { "type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "PDF only: paper width in inches" },
+                        "paper_height": { "type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "PDF only: paper height in inches" },
+                        "margin_top": { "type": "number", "minimum": 0, "description": "PDF only: top margin in inches" },
+                        "margin_bottom": { "type": "number", "minimum": 0, "description": "PDF only: bottom margin in inches" },
+                        "margin_left": { "type": "number", "minimum": 0, "description": "PDF only: left margin in inches" },
+                        "margin_right": { "type": "number", "minimum": 0, "description": "PDF only: right margin in inches" }
                     },
                     "additionalProperties": false
                 }
@@ -737,8 +661,22 @@ async fn handle_tool_call(id: Value, params: &Value, state: &mut BrowserState) -
     #[cfg(feature = "render")]
     {
         let media_result = match name {
-            "browser_screenshot" => Some(tool_screenshot(args, state).await),
-            "browser_pdf" => Some(tool_pdf(args, state).await),
+            // Aivory: `browser_capture` folds the upstream `browser_screenshot`
+            // and `browser_pdf` into one tool discriminated by `format`. Both
+            // still run their original implementation unchanged.
+            "browser_capture" => {
+                let format = args
+                    .get("format")
+                    .and_then(Value::as_str)
+                    .unwrap_or("png");
+                match format {
+                    "pdf" => Some(tool_pdf(args, state).await),
+                    "png" => Some(tool_screenshot(args, state).await),
+                    other => Some(Err(format!(
+                        "Unknown format '{other}' for browser_capture (expected 'png' or 'pdf')"
+                    ))),
+                }
+            }
             _ => None,
         };
         if let Some(result) = media_result {
@@ -752,41 +690,105 @@ async fn handle_tool_call(id: Value, params: &Value, state: &mut BrowserState) -
         }
     }
 
+    // Aivory fork: the MCP surface is consolidated (37 upstream tools → 23) by
+    // folding same-risk-tier siblings behind one discriminated tool each, to cut
+    // the tool-definition tokens every turn pays for. Every action still routes
+    // to its original, unmodified `tool_*` implementation — the merges are a
+    // naming/schema change only, never a behavior change.
+    //
+    // Merges deliberately never cross a risk tier: Cerveau classifies risk per
+    // tool *name*, so folding a read into the same name as a write would force
+    // the read to inherit the write's approval gate. Read-only siblings merge
+    // with read-only siblings; `browser_input` and `browser_cookies_write` keep
+    // the writes in their own names.
     let result = match name {
         "browser_navigate" => tool_navigate(args, state).await,
-        "browser_snapshot" => tool_snapshot(args, state),
+        "browser_read" => match args.get("format").and_then(Value::as_str).unwrap_or("text") {
+            "markdown" => tool_markdown(args, state),
+            "text" => tool_snapshot(args, state),
+            other => Err(format!(
+                "Unknown format '{other}' for browser_read (expected 'text' or 'markdown')"
+            )),
+        },
         "browser_click" => tool_click(args, state).await,
-        "browser_fill" => tool_fill(args, state).await,
-        "browser_type" => tool_type(args, state).await,
+        "browser_input" => match args.get("mode").and_then(Value::as_str).unwrap_or("set") {
+            "set" => tool_fill(args, state).await,
+            "append" => {
+                // `tool_type` reads `text`; the merged schema calls it `value`.
+                let mut typed = args.clone();
+                if let Some(obj) = typed.as_object_mut() {
+                    if let Some(value) = obj.get("value").cloned() {
+                        obj.insert("text".to_string(), value);
+                    }
+                }
+                tool_type(&typed, state).await
+            }
+            "select" => tool_select_option(args, state),
+            other => Err(format!(
+                "Unknown mode '{other}' for browser_input (expected 'set', 'append' or 'select')"
+            )),
+        },
         "browser_press_key" => tool_press_key(args, state).await,
-        "browser_select_option" => tool_select_option(args, state),
         "browser_evaluate" => tool_evaluate(args, state).await,
-        "browser_wait_for" => tool_wait_for(args, state).await,
-        "browser_network_requests" => tool_network_requests(state),
-        "browser_console_messages" => tool_console_messages(state),
+        "browser_wait" => {
+            if args.get("text").is_some() {
+                tool_wait_for_text(args, state).await
+            } else if args.get("selector").is_some() {
+                tool_wait_for(args, state).await
+            } else {
+                Err("browser_wait needs either `selector` or `text`".to_string())
+            }
+        }
+        "browser_logs" => match args.get("kind").and_then(Value::as_str).unwrap_or("console") {
+            "network" => tool_network_requests(state),
+            "console" => tool_console_messages(state),
+            other => Err(format!(
+                "Unknown kind '{other}' for browser_logs (expected 'network' or 'console')"
+            )),
+        },
         "browser_close" => tool_close(state),
-        // Tier 1 agent-UX additions
-        "browser_markdown" => tool_markdown(args, state),
-        "browser_links" => tool_links(args, state),
-        "browser_interactive_elements" => tool_interactive_elements(args, state),
-        "browser_back" => tool_back(state).await,
-        "browser_forward" => tool_forward(state).await,
-        "browser_reload" => tool_reload(state).await,
+        "browser_elements" => {
+            match args.get("kind").and_then(Value::as_str).unwrap_or("interactive") {
+                "interactive" => tool_interactive_elements(args, state),
+                "links" => tool_links(args, state),
+                "forms" => tool_detect_forms(state),
+                other => Err(format!(
+                    "Unknown kind '{other}' for browser_elements (expected 'interactive', 'links' or 'forms')"
+                )),
+            }
+        }
+        "browser_history" => match args.get("action").and_then(Value::as_str).unwrap_or("back") {
+            "back" => tool_back(state).await,
+            "forward" => tool_forward(state).await,
+            "reload" => tool_reload(state).await,
+            other => Err(format!(
+                "Unknown action '{other}' for browser_history (expected 'back', 'forward' or 'reload')"
+            )),
+        },
         "browser_get_cookies" => tool_get_cookies(args, state),
-        "browser_set_cookie" => tool_set_cookie(args, state),
-        "browser_clear_cookies" => tool_clear_cookies(state),
-        "browser_wait_for_text" => tool_wait_for_text(args, state).await,
-        // Tier 2 agent-UX additions
-        "browser_detect_forms" => tool_detect_forms(state),
+        "browser_cookies_write" => {
+            match args.get("action").and_then(Value::as_str).unwrap_or("set") {
+                "set" => tool_set_cookie(args, state),
+                "clear" => tool_clear_cookies(state),
+                other => Err(format!(
+                    "Unknown action '{other}' for browser_cookies_write (expected 'set' or 'clear')"
+                )),
+            }
+        }
         "browser_fill_form" => tool_fill_form(args, state),
         "browser_scroll" => tool_scroll(args, state),
         "browser_get_attribute" => tool_get_attribute(args, state),
         "browser_count" => tool_count(args, state),
         "browser_extract" => tool_extract(args, state),
-        "browser_tab_new" => tool_tab_new(args, state).await,
-        "browser_tab_list" => tool_tab_list(state),
-        "browser_tab_switch" => tool_tab_switch(args, state),
-        "browser_tab_close" => tool_tab_close(args, state),
+        "browser_tabs" => match args.get("action").and_then(Value::as_str).unwrap_or("list") {
+            "new" => tool_tab_new(args, state).await,
+            "list" => tool_tab_list(state),
+            "switch" => tool_tab_switch(args, state),
+            "close" => tool_tab_close(args, state),
+            other => Err(format!(
+                "Unknown action '{other}' for browser_tabs (expected 'new', 'list', 'switch' or 'close')"
+            )),
+        },
         "browser_search" => tool_search(args, state),
         "browser_storage_state" => tool_storage_state(state),
         "browser_set_storage_state" => tool_set_storage_state(args, state),
@@ -2085,9 +2087,9 @@ mod tests {
     #[test]
     fn tool_schemas_expose_snapshot_limit_without_nested_properties() {
         let tools = listed_tools();
-        let snapshot = tools.iter().find(|tool| tool["name"] == "browser_snapshot")
-            .expect("browser_snapshot tool");
-        assert_eq!(snapshot["inputSchema"]["properties"]["max_chars"]["type"], "number");
+        let read = tools.iter().find(|tool| tool["name"] == "browser_read")
+            .expect("browser_read tool");
+        assert_eq!(read["inputSchema"]["properties"]["max_chars"]["type"], "number");
         for tool in tools {
             assert!(
                 tool["inputSchema"]["properties"].get("properties").is_none(),
@@ -2096,27 +2098,55 @@ mod tests {
         }
     }
 
+    /// Aivory fork: the consolidated surface must stay consolidated. Any
+    /// upstream merge that reintroduces one of the folded tool names would
+    /// silently re-inflate every turn's tool-definition cost and desync the
+    /// names Cerveau's `tool_risk_tiers` / `auto_approve` config pins.
+    #[test]
+    fn folded_upstream_tool_names_are_not_advertised() {
+        let tools = listed_tools();
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        for folded in [
+            "browser_snapshot", "browser_markdown",
+            "browser_fill", "browser_type", "browser_select_option",
+            "browser_wait_for", "browser_wait_for_text",
+            "browser_network_requests", "browser_console_messages",
+            "browser_links", "browser_interactive_elements", "browser_detect_forms",
+            "browser_back", "browser_forward", "browser_reload",
+            "browser_set_cookie", "browser_clear_cookies",
+            "browser_tab_new", "browser_tab_list", "browser_tab_switch", "browser_tab_close",
+            "browser_screenshot", "browser_pdf",
+        ] {
+            assert!(
+                !names.contains(&folded),
+                "{folded} is folded into a consolidated tool and must not be advertised separately"
+            );
+        }
+        for merged in [
+            "browser_read", "browser_input", "browser_wait", "browser_logs",
+            "browser_elements", "browser_history", "browser_cookies_write", "browser_tabs",
+        ] {
+            assert!(names.contains(&merged), "{merged} must be advertised");
+        }
+    }
+
     #[cfg(not(feature = "render"))]
     #[test]
     fn render_tools_are_not_advertised_without_render_feature() {
         let tools = listed_tools();
-        assert!(tools.iter().all(|tool| {
-            tool["name"] != "browser_screenshot" && tool["name"] != "browser_pdf"
-        }));
+        assert!(tools.iter().all(|tool| tool["name"] != "browser_capture"));
     }
 
     #[cfg(feature = "render")]
     #[test]
     fn render_tools_are_advertised_with_flat_schemas() {
         let tools = listed_tools();
-        for name in ["browser_screenshot", "browser_pdf"] {
-            let tool = tools.iter().find(|tool| tool["name"] == name)
-                .unwrap_or_else(|| panic!("missing {name}"));
-            assert_eq!(tool["inputSchema"]["type"], "object");
-            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
-            assert!(tool["inputSchema"]["properties"].is_object());
-            assert!(tool["inputSchema"]["properties"].get("properties").is_none());
-        }
+        let tool = tools.iter().find(|tool| tool["name"] == "browser_capture")
+            .expect("missing browser_capture");
+        assert_eq!(tool["inputSchema"]["type"], "object");
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        assert!(tool["inputSchema"]["properties"].is_object());
+        assert!(tool["inputSchema"]["properties"].get("properties").is_none());
     }
 
     #[cfg(feature = "render")]
@@ -2129,7 +2159,7 @@ mod tests {
         state.page_mut().set_viewport((64.0, 48.0));
 
         let screenshot = handle_tool_call(
-            json!(1), &json!({ "name": "browser_screenshot", "arguments": {} }), &mut state,
+            json!(1), &json!({ "name": "browser_capture", "arguments": {} }), &mut state,
         ).await.result.expect("screenshot response");
         let image = &screenshot["content"][0];
         assert_eq!(image["type"], "image");
@@ -2140,7 +2170,7 @@ mod tests {
 
         let pdf = handle_tool_call(
             json!(2),
-            &json!({ "name": "browser_pdf", "arguments": { "print_background": true } }),
+            &json!({ "name": "browser_capture", "arguments": { "format": "pdf", "print_background": true } }),
             &mut state,
         ).await.result.expect("PDF response");
         let resource = &pdf["content"][0];
@@ -2152,14 +2182,14 @@ mod tests {
 
         let invalid_screenshot = handle_tool_call(
             json!(3),
-            &json!({ "name": "browser_screenshot", "arguments": { "width": 0 } }),
+            &json!({ "name": "browser_capture", "arguments": { "width": 0 } }),
             &mut state,
         ).await.result.expect("invalid screenshot response");
         assert_eq!(invalid_screenshot["isError"], true);
 
         let invalid_pdf = handle_tool_call(
             json!(4),
-            &json!({ "name": "browser_pdf", "arguments": { "scale": 3 } }),
+            &json!({ "name": "browser_capture", "arguments": { "format": "pdf", "scale": 3 } }),
             &mut state,
         ).await.result.expect("invalid PDF response");
         assert_eq!(invalid_pdf["isError"], true);
