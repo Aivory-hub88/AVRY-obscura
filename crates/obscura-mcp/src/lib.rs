@@ -856,7 +856,7 @@ fn validate_screenshot_viewport(viewport: (f32, f32)) -> Result<(), String> {
 
 #[cfg(feature = "render")]
 async fn tool_screenshot(args: &Value, state: &mut BrowserState) -> Result<Value, String> {
-    validate_tool_options(args, &["width", "height"])?;
+    validate_tool_options(args, &["format", "width", "height"])?;
     let current = state.page_mut().viewport;
     let viewport = (
         optional_number(args, "width")?.unwrap_or(current.0),
@@ -877,7 +877,7 @@ async fn tool_screenshot(args: &Value, state: &mut BrowserState) -> Result<Value
 #[cfg(feature = "render")]
 async fn tool_pdf(args: &Value, state: &mut BrowserState) -> Result<Value, String> {
     validate_tool_options(args, &[
-        "landscape", "print_background", "scale", "paper_width", "paper_height",
+        "format", "landscape", "print_background", "scale", "paper_width", "paper_height",
         "margin_top", "margin_bottom", "margin_left", "margin_right",
     ])?;
     let mut options = obscura_browser::RasterPdfOptions::default();
@@ -2159,7 +2159,7 @@ mod tests {
         state.page_mut().set_viewport((64.0, 48.0));
 
         let screenshot = handle_tool_call(
-            json!(1), &json!({ "name": "browser_capture", "arguments": {} }), &mut state,
+            json!(1), &json!({ "name": "browser_capture", "arguments": { "format": "png" } }), &mut state,
         ).await.result.expect("screenshot response");
         let image = &screenshot["content"][0];
         assert_eq!(image["type"], "image");
